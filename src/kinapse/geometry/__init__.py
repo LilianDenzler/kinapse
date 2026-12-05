@@ -13,6 +13,7 @@ __all__ = [
     "DATA_PATH",
     "calc_tcr_geometry",
     "calc_tcr_geometry_MD",
+    "calc_tcr_pmhc_geometry",
     "change_tcr_geometry",
     "get_anchor_coords",
 ]
@@ -24,6 +25,10 @@ def calc_tcr_geometry(*args, **kwargs):
 
 def calc_tcr_geometry_MD(*args, **kwargs):
     from .calc_geometry_MD import run
+    return run(*args, **kwargs)
+
+def calc_tcr_pmhc_geometry(*args, **kwargs):
+    from .calc_pmhc_geometry import run
     return run(*args, **kwargs)
 
 def change_tcr_geometry(*args, **kwargs):

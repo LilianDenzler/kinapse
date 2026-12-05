@@ -150,8 +150,13 @@ def compute_embedding(linked_pdb, final_out, pdb_name, use_mmseqs2_gpu=False):
 
 def run_prep(final_out, input_pdb, pdb_name, linker_sequence="GGGGS" * 3,
              regions_masked_true=None, pkl_dir=None, compute_embeddings=True,
-             use_mmseqs2_gpu=False):
-    tcr=TCR(input_pdb)
+             use_mmseqs2_gpu=False, legacy_anarci=True):
+    tcr=TCR(input_pdb, legacy_anarci=legacy_anarci)
+    if not tcr.pairs:
+        raise ValueError(
+            f"No α/β TCR pair found in {input_pdb} (legacy_anarci={legacy_anarci}). "
+            "Re-numbering here must use the SAME backend that produced the input; if the "
+            "structure was prepared with ANARCII, pass legacy_anarci=False.")
     pv = tcr.pairs[0]
     linked_out_file=os.path.join(final_out, f"{pdb_name}_linked.pdb")
     print(linked_out_file)
@@ -368,7 +373,7 @@ def _dispatch_mode(mode, final_out, pdb_name, n_samples, noise_params,
 
 def run_one(pdb_path, output_dir_all, pkl_dir=None, n_samples=200, dig_mode="init",
             noise_params=None, regions_masked_true=("A_CDR1","A_CDR2","A_CDR3","B_CDR1","B_CDR2","B_CDR3"),
-            compute_embeddings=True, use_mmseqs2_gpu=False, region_weights=None):
+            compute_embeddings=True, use_mmseqs2_gpu=False, region_weights=None, legacy_anarci=True):
     """Generate a DiG ensemble for a **single** TCR PDB (prep → embedding → inference).
 
     ``dig_mode`` selects one or more of ``vanilla | no_mask | binary_mask | cdr_mask |
@@ -389,7 +394,8 @@ def run_one(pdb_path, output_dir_all, pkl_dir=None, n_samples=200, dig_mode="ini
     preprocess_out, binary_res_mask, region_masks = run_prep(
         output_dir, str(pdb_path), pdb_name, linker_sequence="GGGGS" * 3,
         regions_masked_true=regions_masked_true, pkl_dir=pkl_dir,
-        compute_embeddings=compute_embeddings, use_mmseqs2_gpu=use_mmseqs2_gpu)
+        compute_embeddings=compute_embeddings, use_mmseqs2_gpu=use_mmseqs2_gpu,
+        legacy_anarci=legacy_anarci)
 
     modes = resolve_modes(dig_mode)
     results = {}
@@ -402,7 +408,7 @@ def run_one(pdb_path, output_dir_all, pkl_dir=None, n_samples=200, dig_mode="ini
 
 def runall(output_dir_all, all_pdb_folder, pkl_dir=None, n_samples=200, dig_mode="vanilla_no_init",
            noise_params=None, regions_masked_true=("A_CDR1","A_CDR2","A_CDR3","B_CDR1","B_CDR2","B_CDR3"),
-           compute_embeddings=True, use_mmseqs2_gpu=False, region_weights=None):
+           compute_embeddings=True, use_mmseqs2_gpu=False, region_weights=None, legacy_anarci=True):
     """Batch DiG generation over every ``*.pdb`` in ``all_pdb_folder`` (see :func:`run_one`).
     ``dig_mode="all"`` runs every sampling mode per TCR."""
     os.makedirs(output_dir_all, exist_ok=True)
@@ -410,7 +416,7 @@ def runall(output_dir_all, all_pdb_folder, pkl_dir=None, n_samples=200, dig_mode
         run_one(pdb_path, output_dir_all, pkl_dir=pkl_dir, n_samples=n_samples, dig_mode=dig_mode,
                 noise_params=noise_params, regions_masked_true=regions_masked_true,
                 compute_embeddings=compute_embeddings, use_mmseqs2_gpu=use_mmseqs2_gpu,
-                region_weights=region_weights)
+                region_weights=region_weights, legacy_anarci=legacy_anarci)
 
 
 def main(argv=None):
@@ -431,6 +437,9 @@ def main(argv=None):
     ap.add_argument("--no-compute-embeddings", action="store_true",
                     help="do NOT compute embeddings in-pipeline (require a precomputed pkl)")
     ap.add_argument("--mmseqs2-gpu", action="store_true", help="use MMseqs2-GPU for the MSA during embedding")
+    ap.add_argument("--no-legacy-anarci", action="store_true",
+                    help="number with ANARCII instead of legacy ANARCI (match the backend that prepared the input; "
+                         "legacy ANARCI can fail to pair some variable-only structures)")
     ap.add_argument("--region-weights", default=None,
                     help="weighted_mask: JSON of {region: amplitude} (default CDR3=1.0, CDR1/2=0.5)")
     ap.add_argument("--tr-a", type=float, default=0.2); ap.add_argument("--rot-a", type=float, default=0.2)
@@ -450,7 +459,7 @@ def main(argv=None):
     noise = {"tr_a": a.tr_a, "rot_a": a.rot_a, "tr_b": a.tr_b, "rot_b": a.rot_b}
     common = dict(pkl_dir=a.pkl_dir, n_samples=a.n, dig_mode=a.mode, noise_params=noise,
                   compute_embeddings=not a.no_compute_embeddings, use_mmseqs2_gpu=a.mmseqs2_gpu,
-                  region_weights=region_weights)
+                  region_weights=region_weights, legacy_anarci=not a.no_legacy_anarci)
     if a.pdb:
         run_one(a.pdb, a.out, **common)
     else:

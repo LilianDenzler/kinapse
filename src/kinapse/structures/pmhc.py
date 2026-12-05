@@ -164,13 +164,46 @@ class TCRpMHC:
         """Deprecated alias for :meth:`interface`."""
         return self.interface(cutoff=cutoff)
 
-    def docking_geometry(self):
-        """TCR-over-pMHC docking angle / crossing angle. TODO.
+    def docking_geometry(self, out_path: Optional[str] = None, pair_index: int = 0):
+        """TCR-over-pMHC docking geometry (ported from TCR_TOOLS).
 
-        (Note: :mod:`kinapse.geometry` currently computes the *intra*-TCR
-        alpha/beta domain geometry, not the TCR-over-pMHC docking geometry.)
+        Places the MHC in a canonical frame (COM origin, plane normal = +z toward
+        the peptide, PC1 = +x along the peptide N→C) and describes the TCR α/β
+        domains in that frame: COM distances (``d_alpha_mhc``, ``d_beta_mhc``,
+        ``d_alpha_beta``) and spherical docking angles (``theta_rA/phi_rA`` …,
+        ``theta_pc1A/phi_pc1A`` …), plus the intra-TCR angles (BA, BC1/2, AC1/2,
+        dc) and CDR3 bend/apex, and QC terms (incident angle, tilts, side signs).
+
+        Chain roles are derived here (the provisional pMHC length-classifier is not
+        trusted): the TCR α/β are the paired chains; of the remaining amino-acid
+        chains the short one is the peptide and the rest are MHC. Needs a genuine
+        TCR-pMHC complex (raises otherwise).
         """
-        raise NotImplementedError("TCR-pMHC docking geometry is not implemented yet (scaffold).")
+        from Bio.PDB import is_aa
+        from ..geometry import calc_pmhc_geometry as _G
+
+        if not self.tcr.pairs:
+            raise ValueError("no TCR pair found in this structure")
+        pair = self.tcr.pairs[pair_index]
+        a_id, b_id = pair.alpha_chain_id, pair.beta_chain_id
+
+        m = self.tcr.imgt_all_structure
+        model = m if not hasattr(m, "get_models") else next(m.get_models())
+        pep, mhc = [], []
+        for ch in model:
+            if ch.id in (a_id, b_id):
+                continue
+            naa = sum(1 for r in ch if is_aa(r, standard=False))
+            if naa == 0:
+                continue
+            (pep if naa <= _PEPTIDE_MAX_LEN else mhc).append(ch.id)
+        if not mhc:
+            raise ValueError("no MHC chain found — is this a TCR-pMHC complex?")
+        if not pep:
+            raise ValueError("no peptide chain found — is this a TCR-pMHC complex?")
+
+        return _G.run(self, out_path=out_path, alpha_chain_id=a_id, beta_chain_id=b_id,
+                      mhc_chain_ids=tuple(mhc), pep_chain_id=pep[0])
 
     def add_cd8(self, out_pdb: Optional[str] = None, **kwargs):
         """Graft the correct CD8 co-receptor onto this complex.
